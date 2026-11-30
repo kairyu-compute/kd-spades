@@ -359,7 +359,7 @@ class TestSpadespyErrorCodes(unittest.TestCase):
                          f"Expected 65 (InputFileNotFound), got {exit_code}\nstderr: {stderr}")
 
     def test_nonexistent_input_file_no_report_message(self):
-        """File not found is a user-end error — should not suggest reporting a bug."""
+        """File not found is a user-end error -- should not suggest reporting a bug."""
         _, stdout, stderr = self._run(["-1", "/nonexistent/reads.fastq", "-o", self.tmp])
         self.assertFalse(has_report_bug_message(stdout + stderr),
                          f"User-end error should not contain report bug message\nOutput: {stdout + stderr}")
@@ -377,7 +377,7 @@ class TestSpadespyErrorCodes(unittest.TestCase):
                          f"Expected 67 (InvalidParameter), got {exit_code}\nstderr: {stderr}")
 
     def test_no_input_files_no_report_message(self):
-        """Missing input files is a user-end error — should not suggest reporting a bug."""
+        """Missing input files is a user-end error -- should not suggest reporting a bug."""
         _, stdout, stderr = self._run(["-o", self.tmp])
         self.assertFalse(has_report_bug_message(stdout + stderr),
                          f"User-end error should not contain report bug message\nOutput: {stdout + stderr}")
@@ -393,7 +393,7 @@ class TestSpadespyErrorCodes(unittest.TestCase):
 
     @unittest.skipIf(BIN_DIR is None, "SPAdes binaries not found (needed for --test)")
     def test_oom_no_report_message(self):
-        """OOM (exit 68) is a user-end error — should not suggest reporting a bug."""
+        """OOM (exit 68) is a user-end error -- should not suggest reporting a bug."""
         exit_code, stdout, stderr = self._run(["-1", os.path.join(SHARE_DIR, "spades/test_dataset/ecoli_1K_1.fq.gz"),
                                                "-2", os.path.join(SHARE_DIR, "spades/test_dataset/ecoli_1K_2.fq.gz"),
                                                "-m", "0", "-o", self.tmp], timeout=120)

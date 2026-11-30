@@ -75,12 +75,12 @@ ATGAAAATCACTCCTGAACAGGCTCGTGAGGCTCTGGATGCCTGGATATGTCGACCAGGAATGACACAGGAGCAGGCGAC
 GTGAAAAGTTCACGGCGCTAGTGCCTGCAATTATGGAGGCTACCACTGGATGA
 ```
 
-name — sequence name<br/>
-1-,2+,5+ — alignment path<br/>
-3283 — start position of alignment on the first edge of the path (here on conjugate edge to edge with id=1)<br/>
-35 —  end position of alignment on the last edge of the path (here on edge with id=5)<br/>
-0 — start position of alignment on sequence<br/>
-291 — end position of  alignment on sequence<br/>
+name -- sequence name<br/>
+1-,2+,5+ -- alignment path<br/>
+3283 -- start position of alignment on the first edge of the path (here on conjugate edge to edge with id=1)<br/>
+35 --  end position of alignment on the last edge of the path (here on edge with id=5)<br/>
+0 -- start position of alignment on sequence<br/>
+291 -- end position of  alignment on sequence<br/>
 
 
 Each line in tsv-file represents alignments of a single read.
@@ -91,15 +91,15 @@ Each line in tsv-file represents alignments of a single read.
 name    0      2491  536  1142  2491	44+,24+,22+,1+,38-	909,4,115,1,1142	AAACTTTTATTGTGCATACGGCGATTAAGACGGGAAAAGTCGGTGAT...
 ```
 
-name — sequence name<br/>
-0 — start position of alignment on sequence<br/>
-2491 — end position of  alignment on sequence<br/>
-536 — start position of alignment on the first edge of the Path (here on edge with id=44)<br/>
-1142 —  end position of alignment on the last edge of the Path (here on conjugate edge to edge with id=38)<br/>
-2491 — sequence length<br/>
-44+,24+,22+,1+,38- — Path of the alignment <br/>
-909,4,115,1,1142 — lengths of the alignment on each edge of the Path respectively (44+,24+,22+,1+,38-) <br/>
-AGGTTGTTTTTTGTTTCTTCCGC... — sequence of alignment Path <br/>
+name -- sequence name<br/>
+0 -- start position of alignment on sequence<br/>
+2491 -- end position of  alignment on sequence<br/>
+536 -- start position of alignment on the first edge of the Path (here on edge with id=44)<br/>
+1142 --  end position of alignment on the last edge of the Path (here on conjugate edge to edge with id=38)<br/>
+2491 -- sequence length<br/>
+44+,24+,22+,1+,38- -- Path of the alignment <br/>
+909,4,115,1,1142 -- lengths of the alignment on each edge of the Path respectively (44+,24+,22+,1+,38-) <br/>
+AGGTTGTTTTTTGTTTCTTCCGC... -- sequence of alignment Path <br/>
 
 
 

@@ -5,6 +5,9 @@
 # See file LICENSE for details.
 ############################################################################
 
+install(PROGRAMS "kd-spades"
+        DESTINATION bin
+        COMPONENT spades)
 install(PROGRAMS "spades.py"
         DESTINATION bin
         COMPONENT spades)

@@ -1,3 +1,23 @@
+# kd-spades (AkitaAsm)
+
+`kd-spades` (`0.1.0rc1`, suite `Kairyu-DNA`, codename `AkitaAsm`) is a portable Apple Silicon ARM64, Linux ARM64, and Linux x86_64 packaging of upstream `ablab/spades` (`v4.3.0`, GPL-2.0) with:
+
+- Automatic macOS Apple Clang OpenMP (`libomp`) detection in `src/cmake/deps.cmake` and `src/cmake/flags.cmake` (upstream SPAdes `v4.3.0` silently falls back to single-threaded execution on macOS Apple Clang when `find_package(OpenMP)` misses Homebrew `libomp`).
+- Clean CMake 4 compatibility (`-DCMAKE_POLICY_VERSION_MINIMUM=3.5`) and modular `SPADES_ENABLE_PROJECTS="spades"` builds delivering `spades-core`, `spades-hammer`, `spades-ionhammer`, `spades-bwa`, `spades-corrector-core`, and the complete Python SPAdes pipeline (`spades.py`, `metaspades.py`, `rnaspades.py`, `plasmidspades.py`, etc.).
+- RAM-aware `kd-spades` CLI wrapper (`--doctor`, `--memory-budget <SIZE|auto>`) that auto-detects host or Linux cgroup v2/v1 RAM, translates cleanly to SPAdes `-m <GB>` and safe `-t <threads>`, and preserves bacterial short-read assembly parity against stock SPAdes `v4.3.0`.
+
+## Quick start
+
+```bash
+cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DSPADES_ENABLE_PROJECTS="spades" -DCMAKE_INSTALL_PREFIX=./dist
+cmake --build build -j4
+cmake --install build
+./dist/bin/kd-spades --doctor
+./dist/bin/kd-spades --memory-budget 4G --test
+```
+
+---
+
 [![UnitTests](https://github.com/ablab/spades/actions/workflows/basic.yml/badge.svg)](https://github.com/ablab/spades/actions/workflows/basic.yml)
 [![License](https://img.shields.io/badge/licence-GPLv2-blue)](https://www.gnu.org/licenses/old-licenses/gpl-2.0)
 [![GitHub release (latest)](https://img.shields.io/github/v/release/ablab/spades)](https://github.com/ablab/spades/releases/)

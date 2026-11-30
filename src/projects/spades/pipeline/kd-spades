@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""kd-spades (AkitaAsm): Apple Silicon ARM64 & RAM-aware CLI wrapper for SPAdes."""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+KD_VERSION = "0.1.0rc1"
+CODENAME = "AkitaAsm"
+UPSTREAM_VERSION = "v4.3.0"
+
+SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([kmgt]?i?b?)?\s*$", re.IGNORECASE)
+UNIT_MULT = {
+    "": 1,
+    "b": 1,
+    "k": 1024,
+    "kb": 1000,
+    "kib": 1024,
+    "m": 1024**2,
+    "mb": 1000**2,
+    "mib": 1024**2,
+    "g": 1024**3,
+    "gb": 1000**3,
+    "gib": 1024**3,
+    "t": 1024**4,
+    "tb": 1000**4,
+    "tib": 1024**4,
+}
+
+
+def parse_memory_size(spec: str) -> int:
+    m = SIZE_RE.match(spec)
+    if not m:
+        raise ValueError(f"Invalid --memory-budget value: {spec!r} (expected e.g. 2G, 8G, 16GiB, or auto)")
+    val = float(m.group(1))
+    unit = (m.group(2) or "").lower()
+    if unit not in UNIT_MULT:
+        raise ValueError(f"Unsupported unit in --memory-budget: {spec!r}")
+    out = int(val * UNIT_MULT[unit])
+    if out <= 0:
+        raise ValueError("--memory-budget must be > 0 bytes")
+    return out
+
+
+def format_bytes(num_bytes: int) -> str:
+    if num_bytes >= 1024**3:
+        return f"{num_bytes / (1024**3):.2f} GiB"
+    if num_bytes >= 1024**2:
+        return f"{num_bytes / (1024**2):.2f} MiB"
+    if num_bytes >= 1024:
+        return f"{num_bytes / 1024:.2f} KiB"
+    return f"{num_bytes} B"
+
+
+def detect_host_memory_bytes() -> tuple[int, str]:
+    system = platform.system()
+    if system == "Darwin":
+        try:
+            out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip()
+            return int(out), "macos-sysctl"
+        except Exception:
+            pass
+    elif system == "Linux":
+        host_mem = 0
+        try:
+            with open("/proc/meminfo", "r", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith("MemTotal:"):
+                        host_mem = int(line.split()[1]) * 1024
+                        break
+        except Exception:
+            pass
+        for cg_path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+            try:
+                raw = Path(cg_path).read_text(encoding="utf-8").strip()
+                if raw and raw != "max":
+                    cg_val = int(raw)
+                    if 0 < cg_val < (1 << 50) and (host_mem == 0 or cg_val < host_mem):
+                        return cg_val, f"linux-cgroup:{cg_path}"
+            except Exception:
+                pass
+        if host_mem > 0:
+            return host_mem, "linux-proc-meminfo"
+
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if pages > 0 and page_size > 0:
+            return int(pages * page_size), "posix-sysconf"
+    except Exception:
+        pass
+    return 4 * 1024**3, "fallback-4GiB"
+
+
+def inspect_openmp_linkage(binary: Path) -> str:
+    if not binary.exists():
+        return "missing"
+    system = platform.system()
+    try:
+        if system == "Darwin" and shutil.which("otool"):
+            out = subprocess.check_output(["otool", "-L", str(binary)], text=True, stderr=subprocess.DEVNULL)
+            for line in out.splitlines():
+                if "libomp" in line or "libgomp" in line:
+                    return line.strip().split()[0]
+            return "single-threaded (no OpenMP)"
+        if system == "Linux" and shutil.which("ldd"):
+            out = subprocess.check_output(["ldd", str(binary)], text=True, stderr=subprocess.DEVNULL)
+            for line in out.splitlines():
+                if "libgomp" in line or "libomp" in line:
+                    return line.strip()
+            return "single-threaded (no OpenMP)"
+    except Exception:
+        pass
+    return "unknown"
+
+
+def has_flag(args: list[str], names: tuple[str, ...]) -> bool:
+    for tok in args:
+        for name in names:
+            if tok == name or tok.startswith(name + "="):
+                return True
+            if len(name) == 2 and name.startswith("-") and tok.startswith(name) and len(tok) > 2:
+                return True
+    return False
+
+
+def find_bin_dir(script_path: Path) -> Path:
+    parent = script_path.resolve().parent
+    if (parent / "spades.py").is_file():
+        return parent
+    if (parent / "bin" / "spades.py").is_file():
+        return parent / "bin"
+    return parent
+
+
+def run_doctor(bin_dir: Path, as_json: bool = False) -> int:
+    mem_bytes, mem_src = detect_host_memory_bytes()
+    cpus = os.cpu_count() or 1
+    core_bin = bin_dir / "spades-core"
+    required = [
+        "spades.py",
+        "spades-core",
+        "spades-hammer",
+        "spades-ionhammer",
+        "spades-bwa",
+        "spades-corrector-core",
+    ]
+    present = {name: (bin_dir / name).exists() for name in required}
+    omp = inspect_openmp_linkage(core_bin)
+    spades_ver = "unknown"
+    if (bin_dir / "spades.py").exists():
+        try:
+            spades_ver = subprocess.check_output(
+                [sys.executable, str(bin_dir / "spades.py"), "--version"], text=True
+            ).strip()
+        except Exception:
+            spades_ver = "error"
+    info = {
+        "package": "kd-spades",
+        "codename": CODENAME,
+        "version": KD_VERSION,
+        "upstream": f"ablab/spades {UPSTREAM_VERSION}",
+        "spades_version": spades_ver,
+        "os": platform.system(),
+        "machine": platform.machine(),
+        "logical_cpus": cpus,
+        "detected_memory_bytes": mem_bytes,
+        "detected_memory_human": format_bytes(mem_bytes),
+        "memory_source": mem_src,
+        "openmp_linkage": omp,
+        "binaries_present": present,
+        "all_binaries_ok": all(present.values()),
+    }
+    if as_json:
+        print(json.dumps(info, indent=2))
+    else:
+        print(f"kd-spades {KD_VERSION} ({CODENAME}; {spades_ver})")
+        print(f"Platform:         {info['os']} {info['machine']} ({cpus} logical CPUs)")
+        print(f"Detected memory:  {info['detected_memory_human']} ({mem_src})")
+        print(f"OpenMP runtime:   {omp}")
+        missing = [k for k, ok in present.items() if not ok]
+        print(f"Binaries status:  {'OK (6/6 core components present)' if not missing else 'MISSING: ' + ', '.join(missing)}")
+        print("Memory budgeting: --memory-budget <SIZE|auto> maps cleanly to SPAdes -m <GB> and safe -t <threads>")
+    return 0 if info["all_binaries_ok"] else 1
+
+
+def print_help() -> None:
+    print(
+        f"""kd-spades {KD_VERSION} ({CODENAME}; upstream SPAdes {UPSTREAM_VERSION})
+
+Usage:
+  kd-spades --doctor [--doctor-json]
+  kd-spades --version
+  kd-spades [--memory-budget <SIZE|auto>] [spades.py options]
+
+Kairyu options:
+  --doctor                 Print platform, memory, OpenMP, and binary diagnostics.
+  --doctor-json            Print --doctor diagnostics in JSON format.
+  --memory-budget <SIZE>   Advisory RAM budget (e.g. 2G, 4G, 8G, 16G, or auto).
+                           Auto-detects host or Linux cgroup RAM, maps cleanly to
+                           SPAdes -m <GB> (reserving 10% headroom when >= 2 GiB) and
+                           caps unspecified -t <threads> safely.
+"""
+    )
+
+
+def main(argv: list[str]) -> int:
+    bin_dir = find_bin_dir(Path(__file__))
+    spades_py = bin_dir / "spades.py"
+
+    if not argv or argv in (["-h"], ["--help"]):
+        print_help()
+        return 0
+    if "--doctor-json" in argv:
+        return run_doctor(bin_dir, as_json=True)
+    if "--doctor" in argv:
+        return run_doctor(bin_dir, as_json=False)
+    if argv in (["--version"], ["-v"]):
+        print(f"kd-spades {KD_VERSION} ({CODENAME}; upstream SPAdes {UPSTREAM_VERSION})")
+        return 0
+
+    budget_spec: str | None = None
+    filtered: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--memory-budget":
+            if i + 1 >= len(argv):
+                print("kd-spades: --memory-budget requires a size argument", file=sys.stderr)
+                return 2
+            budget_spec = argv[i + 1]
+            i += 2
+            continue
+        if tok.startswith("--memory-budget="):
+            budget_spec = tok.split("=", 1)[1]
+            i += 1
+            continue
+        filtered.append(tok)
+        i += 1
+
+    if budget_spec is not None:
+        host_bytes, mem_src = detect_host_memory_bytes()
+        cpus = os.cpu_count() or 1
+        if budget_spec.lower() == "auto":
+            eff_bytes = int(host_bytes * 0.85)
+        else:
+            try:
+                req_bytes = parse_memory_size(budget_spec)
+            except ValueError as exc:
+                print(f"kd-spades: {exc}", file=sys.stderr)
+                return 2
+            eff_bytes = min(req_bytes, host_bytes)
+
+        added: list[str] = []
+        notes: list[str] = []
+        cap_bytes = int(eff_bytes * 0.90) if eff_bytes >= 2 * 1024**3 else eff_bytes
+        mem_gb = max(1, int(cap_bytes // (1024**3)))
+        if not has_flag(filtered, ("-m", "--memory")):
+            added.extend(["-m", str(mem_gb)])
+            notes.append(f"-m {mem_gb}")
+        if not has_flag(filtered, ("-t", "--threads")):
+            chosen_threads = max(1, min(cpus, 8, mem_gb * 2))
+            added.extend(["-t", str(chosen_threads)])
+            notes.append(f"-t {chosen_threads}")
+        if notes:
+            print(
+                f"[kd-spades] advisory budget={format_bytes(eff_bytes)} "
+                f"(host={format_bytes(host_bytes)} via {mem_src}) -> {', '.join(notes)}",
+                file=sys.stderr,
+            )
+            filtered = [*added, *filtered]
+
+    os.execv(sys.executable, [sys.executable, str(spades_py), *filtered])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
